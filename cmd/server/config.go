@@ -7,13 +7,15 @@ import (
 )
 
 type Config struct {
+	HTTPPort         int    `json:"http_port"`
+	HTTPHost         string `json:"http_host"`
 	TelegramBotToken string `json:"telegram_bot_token"`
 }
 
 func NewConfig(appConfigGroup, appShortName string) (conf *Config, err error) {
 	conf = &Config{}
 	err = conf.load(appConfigGroup, appShortName)
-	return 
+	return
 }
 
 func (config *Config) load(appConfigGroup, appShortName string) (err error) {
