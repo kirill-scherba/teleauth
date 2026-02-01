@@ -68,7 +68,7 @@ func New(token, appConfigGroup, appShortName string) (t *Teleauth, err error) {
 		err = fmt.Errorf("failed to create database: %w", err)
 		return
 	}
-	log.Debugf("Database created", map[string]any{"path": dbPath})
+	log.Debugf("database created", map[string]any{"path": dbPath})
 
 	// Create new teleauth instance
 	t = &Teleauth{
@@ -171,7 +171,7 @@ func (t *Teleauth) verifyCode(chatID int, code string) bool {
 // startPolling starts listening for updates from Telegram.
 // It should be run in a separate goroutine.
 func (t *Teleauth) startPolling(ctx context.Context) {
-	log.Println("Starting Telegram updates polling...")
+	log.Println("starting Telegram updates polling...")
 	updateOffset := 0
 
 	for {

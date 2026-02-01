@@ -1,15 +1,9 @@
 package main
 
-import "fmt"
-
-const (
-	appName    = "Teleauth client sample app"
-	appVersion = "0.0.1"
+import (
+	"github.com/kirill-scherba/teleauth/cmd/client/cmd"
 )
 
 func main() {
-
-	// Print app info
-	fmt.Printf("%s %s\n", appName, appVersion)
-
+	cmd.Execute()
 }

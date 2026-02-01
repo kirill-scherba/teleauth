@@ -39,7 +39,7 @@ func main() {
 		log.Errorf(err.Error())
 		os.Exit(1)
 	}
-	log.Debugf("Config loaded", map[string]any{"conf": *conf})
+	log.Debugf("config loaded", map[string]any{"conf": *conf})
 
 	// Check telegram bot token is set in config
 	if conf.TelegramBotToken == "" {
@@ -53,7 +53,7 @@ func main() {
 		log.Errorf("can't create teleauth: %v", err)
 		os.Exit(1)
 	}
-	log.Debugf("Teleauth created")
+	log.Debugf("teleauth created")
 
 	// Register teleauth handlers
 	mux := http.NewServeMux()
