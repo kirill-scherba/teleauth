@@ -7,6 +7,7 @@ import (
 )
 
 type Config struct {
+	TelegramBotToken string `json:"telegram_bot_token"`
 }
 
 func NewConfig(appConfigGroup, appShortName string) (conf *Config, err error) {
