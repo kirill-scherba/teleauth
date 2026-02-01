@@ -1,2 +1,6 @@
 github.com/kirill-scherba/log v0.0.1 h1:YOXvqtvyhqWfBhHQ8eZNc+xB9Dg+eTpDoU4PZDGsqzo=
 github.com/kirill-scherba/log v0.0.1/go.mod h1:BOhe8K9b0TUD+aJmQjvNvBPY5czmlmxwp/G3WzLP8DQ=
+github.com/kirill-scherba/sqlh v0.3.6 h1:pQIk1WrD7K/T59ooHtB5VSmMZkIhO6GaR+2gGQbaBeE=
+github.com/kirill-scherba/sqlh v0.3.6/go.mod h1:UM+te0DRWcuoUZk+sXZD4i5QiRu5qJd/wDOSPMFbnfk=
+github.com/mattn/go-sqlite3 v1.14.33 h1:A5blZ5ulQo2AtayQ9/limgHEkFreKj1Dv226a1K73s0=
+github.com/mattn/go-sqlite3 v1.14.33/go.mod h1:Uh1q+B4BYcTPb+yiD3kU8Ct7aC0hY9fxUwlHK0RXw+Y=

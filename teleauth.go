@@ -2,27 +2,21 @@ package teleauth
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
+
 	"net/http"
+	"os"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/kirill-scherba/log"
 )
-
-// Teleauth holds telegram bot token and authentification codes
-type Teleauth struct {
-	token string
-	codes map[int]*authCode
-	mutex sync.RWMutex
-}
-
-type authCode struct {
-	code    string
-	created time.Time
-}
 
 const (
 	telegramApiUrl = "https://api.telegram.org/bot"
@@ -30,18 +24,82 @@ const (
 	codeTTL        = 5 * time.Minute
 )
 
-// New creates a new Teleauth
-func New(token string) (t *Teleauth) {
-	t = &Teleauth{
-		token: token,
-		codes: make(map[int]*authCode),
-		mutex: sync.RWMutex{},
+// Teleauth holds telegram bot token and authentification codes
+type Teleauth struct {
+	db    *DB               // Database
+	token string            // Telegram bot token
+	codes map[int]*authCode // Auth codes
+	mutex sync.RWMutex      // Mutex to protect access to codes
+}
+
+// authCode holds authentification code and its creation time
+type authCode struct {
+	code    string
+	created time.Time
+}
+
+// Database is an interface for storing and retrieving user data.
+type Database interface {
+	StoreUser(username string, chatID int) error
+}
+
+// New creates a new Teleauth.
+// Returns a new Teleauth or an error.
+// Parameters:
+//  - token: Telegram bot token
+//  - appConfigGroup: Configuration group name
+//  - appShortName: Application short name
+// The appConfigGroup and appShortName are used to get the path to the database
+// file. The database file is "teleauth.db" and is created if it does not exist.
+// The path to the database file make as:
+//	os.UserConfigDir() + "appConfigGroup/appShortName/teleauth.db"
+func New(token, appConfigGroup, appShortName string) (t *Teleauth, err error) {
+
+	// Get path to db
+	dbPath, err := ConfigPath(appConfigGroup, appShortName, "teleauth.db")
+	if err != nil {
+		err = fmt.Errorf("can't get db path: %v", err)
+		return
 	}
+
+	// Open database
+	db, err := connDB(dbPath)
+	if err != nil {
+		err = fmt.Errorf("failed to create database: %w", err)
+		return
+	}
+	log.Debugf("Database created", map[string]any{"path": dbPath})
+
+	// Create new teleauth instance
+	t = &Teleauth{
+		db:    db,
+		token: token,
+		mutex: sync.RWMutex{},
+		codes: make(map[int]*authCode),
+	}
+
+	// Start polling for updates from Telegram
+	// ctx, cancel := context.WithCancel(context.Background())
+	// defer cancel()
+	go t.startPolling(context.Background())
+
 	return
 }
 
-// SendCode sends authentification code to telegram user by chatID
-func (t *Teleauth) SendCode(chatID int) (err error) {
+// ConfigPath returns the path to a configuration file. The path is as:
+//	os.UserConfigDir() + "appConfigGroup/appShortName/fileName"
+// Usually this function is used to get the path to config file in the same 
+// directory as the database file is stored.
+func ConfigPath(appConfigGroup, appShortName, fileName string) (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("can't get user config dir: %w", err)
+	}
+	return filepath.Join(dir, appConfigGroup, appShortName, fileName), nil
+}
+
+// sendCode sends authentification code to telegram user by chatID
+func (t *Teleauth) sendCode(chatID int) (err error) {
 
 	// Generate and save code
 	code := t.generateCode(codeLen)
@@ -80,9 +138,9 @@ func (t *Teleauth) SendCode(chatID int) (err error) {
 	return nil
 }
 
-// VerifyCode checks if the provided code is valid for the given chatID.
+// verifyCode checks if the provided code is valid for the given chatID.
 // It returns true if the code is correct and not expired.
-func (t *Teleauth) VerifyCode(chatID int, code string) bool {
+func (t *Teleauth) verifyCode(chatID int, code string) bool {
 	t.mutex.RLock()
 	auth, ok := t.codes[chatID]
 	t.mutex.RUnlock()
@@ -110,6 +168,46 @@ func (t *Teleauth) VerifyCode(chatID int, code string) bool {
 	return false
 }
 
+// startPolling starts listening for updates from Telegram.
+// It should be run in a separate goroutine.
+func (t *Teleauth) startPolling(ctx context.Context) {
+	log.Println("Starting Telegram updates polling...")
+	updateOffset := 0
+
+	for {
+		select {
+		case <-ctx.Done():
+			log.Println("Stopping Telegram polling.")
+			return
+		default:
+			updates, err := t.getUpdates(updateOffset)
+			if err != nil {
+				log.Printf("Error getting updates: %v. Retrying in 5 seconds...", err)
+				time.Sleep(5 * time.Second)
+				continue
+			}
+
+			for _, update := range updates {
+				if update.UpdateID >= updateOffset {
+					updateOffset = update.UpdateID + 1
+				}
+				// Process only messages with text "/start"
+				if update.Message != nil && update.Message.Text == "/start" {
+					chat := update.Message.Chat
+					if chat.Username == "" {
+						log.Printf("User with chat_id %d pressed /start but has no username.", chat.ID)
+						continue
+					}
+					log.Printf("Received /start from @%s (chat_id: %d)", chat.Username, chat.ID)
+					if err := t.db.StoreUser(chat.Username, chat.ID); err != nil {
+						log.Printf("Failed to store user @%s: %v", chat.Username, err)
+					}
+				}
+			}
+		}
+	}
+}
+
 // generateCode generates a random numeric code of a given length
 func (t *Teleauth) generateCode(length int) string {
 	b := make([]byte, length)
@@ -122,4 +220,50 @@ func (t *Teleauth) generateCode(length int) string {
 		b[i] = (b[i] % 10) + '0'
 	}
 	return string(b)
+}
+
+// --- Telegram API types for getUpdates ---
+
+type tgUpdateResponse struct {
+	Ok     bool       `json:"ok"`
+	Result []tgUpdate `json:"result"`
+}
+
+type tgUpdate struct {
+	UpdateID int        `json:"update_id"`
+	Message  *tgMessage `json:"message"`
+}
+
+type tgMessage struct {
+	Text string `json:"text"`
+	Chat tgChat `json:"chat"`
+}
+
+type tgChat struct {
+	ID       int    `json:"id"`
+	Username string `json:"username"`
+}
+
+// getUpdates retrieves new updates from Telegram API.
+// It will block until new updates are available or until 60 seconds pass.
+// It will return all updates with update_id greater than offset.
+// If the Telegram API returns an error, or if the telegram API returned not ok,
+// the function will return an error.
+func (t *Teleauth) getUpdates(offset int) ([]tgUpdate, error) {
+	resp, err := http.Get(fmt.Sprintf("%s%s/getUpdates?offset=%d&timeout=60", telegramApiUrl, t.token, offset))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var updateResp tgUpdateResponse
+	if err := json.NewDecoder(resp.Body).Decode(&updateResp); err != nil {
+		return nil, err
+	}
+
+	if !updateResp.Ok {
+		return nil, fmt.Errorf("telegram API returned not ok")
+	}
+
+	return updateResp.Result, nil
 }

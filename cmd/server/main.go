@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -15,10 +14,20 @@ const appShortName = "teleauth-server-app"
 const appConfigGroup = "teleauth"
 const appVersion = "0.0.1"
 
-type apiServer struct {
-	tele *teleauth.Teleauth
-}
-
+// Teleauth server sample app main function.
+//
+// How to use:
+//
+// 1. Create telegram bot and get bot token (@teleauth_app_bot)
+// 2. Set telegram bot token in config.json: { "http_port": 8050, "telegram_bot_token": "12345:QQQhhhppp" }
+// 2. Run `go run ./cmd/server` from main project directory
+//
+// How to connect from terminal:
+//
+// 1. Go to https://core.telegram.org/bots/api
+// 2. curl -X POST -H "Content-Type: application/json" http://localhost:8050/api/v1/auth/start -d '{"username": "KirillScherba"}'
+// 3. curl -X POST -H "Content-Type: application/json" http://localhost:8050/api/v1/auth/verify -d '{"username": "KirillScherba", "code": "26085"}'
+//
 func main() {
 
 	// Print app info
@@ -32,20 +41,24 @@ func main() {
 	}
 	log.Debugf("Config loaded", map[string]any{"conf": *conf})
 
-	// Create new teleauth
+	// Check telegram bot token is set in config
 	if conf.TelegramBotToken == "" {
 		log.Errorf("telegram_bot_token is not set in config.json")
 		os.Exit(1)
 	}
-	api := &apiServer{
-		tele: teleauth.New(conf.TelegramBotToken),
+
+	// Create new teleauth instance
+	tele, err := teleauth.New(conf.TelegramBotToken, appConfigGroup, appShortName)
+	if err != nil {
+		log.Errorf("can't create teleauth: %v", err)
+		os.Exit(1)
 	}
 	log.Debugf("Teleauth created")
 
-	// Register handlers
+	// Register teleauth handlers
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/auth/start", api.handleAuthStart)
-	mux.HandleFunc("/api/v1/auth/verify", api.handleAuthVerify)
+	mux.HandleFunc("/api/v1/auth/start", tele.HandleAuthStart)
+	mux.HandleFunc("/api/v1/auth/verify", tele.HandleAuthVerify)
 
 	// Start HTTP server
 	addr := fmt.Sprintf("%s:%d", conf.HTTPHost, conf.HTTPPort)
@@ -54,61 +67,5 @@ func main() {
 	if err != nil {
 		log.Errorf("can't start http server, error: %v", err)
 		os.Exit(1)
-	}
-}
-
-type authStartRequest struct {
-	ChatID int `json:"chat_id"`
-}
-
-func (a *apiServer) handleAuthStart(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req authStartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	if err := a.tele.SendCode(req.ChatID); err != nil {
-		log.Errorf("failed to send code: %v", err)
-		http.Error(w, "failed to send code", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	fmt.Fprintln(w, `{"status": "ok", "message": "code sent"}`)
-}
-
-type authVerifyRequest struct {
-	ChatID int    `json:"chat_id"`
-	Code   string `json:"code"`
-}
-
-func (a *apiServer) handleAuthVerify(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req authVerifyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	if a.tele.VerifyCode(req.ChatID, req.Code) {
-		// TODO: Generate and return a real API token/key here
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		// For now, just return a success message and a fake token
-		fmt.Fprintln(w, `{"status": "ok", "token": "your-secret-api-token-here"}`)
-		log.Infof("successful auth for chat_id: %d", req.ChatID)
-	} else {
-		http.Error(w, "invalid code", http.StatusUnauthorized)
-		log.Warnf("failed auth attempt for chat_id: %d", req.ChatID)
 	}
 }
